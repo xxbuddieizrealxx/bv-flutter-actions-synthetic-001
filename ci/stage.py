@@ -26,19 +26,56 @@ def check_url(url):
     if parsed.scheme != "https" or parsed.hostname not in allowed:
         raise Safe("manifest", "origin-refused")
 
+plugin_portal = "https://plugins.gradle.org/m2/"
+plugin_cdn = "plugins-artifacts.gradle.org"
+kotlin_dsl = "org/gradle/kotlin/gradle-kotlin-dsl-plugins/5.2.0/"
+plugin_paths = frozenset({
+    *(kotlin_dsl + "gradle-kotlin-dsl-plugins-5.2.0." + ext
+      for ext in ("jar", "module", "pom")),
+    "org/gradle/kotlin/kotlin-dsl/org.gradle.kotlin.kotlin-dsl.gradle.plugin/5.2.0/"
+    "org.gradle.kotlin.kotlin-dsl.gradle.plugin-5.2.0.pom",
+    "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/1.9.20/"
+    "org.jetbrains.kotlin.jvm.gradle.plugin-1.9.20.pom",
+})
+
+
+def plugin_target(item):
+    relative, url, digest, _ = item
+    path = relative.removeprefix("maven/")
+    if (relative != "maven/" + path or path not in plugin_paths
+            or url != plugin_portal + path
+            or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest)):
+        return None
+    group, artifact, version, filename = path.rsplit("/", 3)
+    return f"https://{plugin_cdn}/{group.replace('/', '.')}/{artifact}/{version}/{digest}/{filename}"
+
+
 class Redirects(urllib.request.HTTPRedirectHandler):
-    def __init__(self, initial_url=None):
+    def __init__(self, initial_url=None, target=None):
+        self.initial_url = initial_url
         self.last_host = urlsplit(initial_url).hostname if initial_url else None
+        self.target = target
+        self.redirected = False
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        try:
-            check_url(newurl)
-        except Safe:
-            raise Safe("redirect", "refused", code) from None
+        if self.target is not None:
+            # urllib normalizes Location before this callback. Compare the raw
+            # header as well so normalization cannot admit an alternate URI.
+            if (self.redirected or req.full_url != self.initial_url or code != 303
+                    or headers.get_all("Location", []) != [self.target]
+                    or newurl != self.target):
+                raise Safe("redirect", "refused", code)
+        else:
+            try:
+                check_url(newurl)
+            except Safe:
+                raise Safe("redirect", "refused", code) from None
         request = super().redirect_request(req, fp, code, msg, headers, newurl)
         if request is not None:
+            self.redirected = True
             self.last_host = urlsplit(newurl).hostname
         return request
+
 
 class Safe(Exception):
     def __init__(self, operation, category, status=None):
@@ -74,7 +111,7 @@ def fetch(item):
         raise Safe("destination", "write") from None
     sha = hashlib.sha256()
     received = 0
-    redirects = Redirects(url)
+    redirects = Redirects(url, plugin_target(item))
     try:
         with output:
             opener = urllib.request.build_opener(redirects)
@@ -90,16 +127,17 @@ def fetch(item):
         raise
     except OSError:
         raise Safe("destination", "write") from None
-    if received != length:
-        raise Safe("integrity", "size-mismatch")
-    if sha.hexdigest() != digest:
-        raise Safe("integrity", "sha256-mismatch")
+    if received != length or sha.hexdigest() != digest:
+        reason = "size-mismatch" if received != length else "sha256-mismatch"
+        error = Safe("integrity", reason)
+        error.host = redirects.last_host
+        raise error
 
 
 def report(index, url, error):
     host = error.host or (urlsplit(url).hostname if url else None)
     data = dict(dependency=index, operation=error.operation, category=error.category)
-    if host in allowed:
+    if host in allowed or (error.host == plugin_cdn and host == plugin_cdn):
         data["publisher"] = host
     if type(error.status) is int and 100 <= error.status <= 599:
         data["http_status"] = error.status

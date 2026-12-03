@@ -108,6 +108,73 @@ class LoaderTest(unittest.TestCase):
                 for canary in ("SIGNED_URL_CANARY", "RAW_CANARY", "unapproved.invalid", "https://"):
                     self.assertNotIn(canary, stream.getvalue())
 
+    def test_plugin_portal_route_is_exact_and_terminal(self):
+        from email.message import Message
+        from urllib.request import Request
+
+        admitted = [r for r in stage.rows("maven.tsv") if r["public_url"].startswith(stage.plugin_portal)]
+        self.assertEqual(len(admitted), 5)
+        for row in admitted:
+            url = row["public_url"]
+            item = ("maven/" + row["relative_path"], url, row["sha256"], 1)
+            expected = stage.plugin_target(item)
+            self.assertTrue(expected.startswith("https://plugins-artifacts.gradle.org/"))
+            def redirect(handler, source, destination, code=303, normalized=None):
+                headers = Message()
+                headers["Location"] = destination
+                return handler.redirect_request(Request(source), None, code, "See Other",
+                                                headers, normalized or destination)
+            handler = stage.Redirects(url, expected)
+            self.assertEqual(redirect(handler, url, expected).full_url, expected)
+            with self.assertRaises(stage.Safe) as second:
+                redirect(handler, expected, expected)
+            self.assertEqual(second.exception.category, "refused")
+            self.assertEqual(handler.last_host, "plugins-artifacts.gradle.org")
+            bad = [
+                expected.replace("https:", "http:"),
+                expected.replace("plugins-artifacts.gradle.org", "unapproved.invalid"),
+                expected.replace("plugins-artifacts.gradle.org", "user@plugins-artifacts.gradle.org"),
+                expected.replace("plugins-artifacts.gradle.org", "plugins-artifacts.gradle.org:443"),
+                expected + ".other",
+                expected + "?signature=SIGNED_URL_CANARY",
+                expected + "#fragment",
+                expected.replace("/" + row["sha256"] + "/", "/%2e%2e/" + row["sha256"] + "/"),
+                expected.replace("/" + row["sha256"] + "/", "/../" + row["sha256"] + "/"),
+                expected.removeprefix("https:"),
+            ]
+            for destination in bad:
+                rejection = stage.Redirects(url, expected)
+                with self.assertRaises(stage.Safe):
+                    redirect(rejection, url, destination, normalized=expected)
+                self.assertEqual(rejection.last_host, "plugins.gradle.org")
+            for source, code in [(url, 302), ("https://pub.dev/source", 303)]:
+                with self.assertRaises(stage.Safe):
+                    redirect(stage.Redirects(url, expected), source, expected, code)
+            with self.assertRaises(stage.Safe):
+                redirect(stage.Redirects("https://pub.dev/source"), "https://pub.dev/source", expected)
+            with self.assertRaises(stage.Safe):
+                stage.check_url(expected)
+
+    def test_plugin_route_cannot_bypass_integrity(self):
+        from email.message import Message
+        from urllib.request import Request
+
+        row = next(r for r in stage.rows("maven.tsv") if r["public_url"].startswith(stage.plugin_portal))
+        item = ("maven/" + row["relative_path"], row["public_url"], row["sha256"], len(self.body))
+        target = stage.plugin_target(item)
+        def opener(handler):
+            def open_fixture(url, timeout):
+                headers = Message()
+                headers["Location"] = target
+                handler.redirect_request(Request(url), None, 303, "See Other", headers, target)
+                return io.BytesIO(self.body)
+            return Mock(open=Mock(side_effect=open_fixture))
+        with patch.object(stage.urllib.request, "build_opener", side_effect=opener):
+            with self.assertRaises(stage.Safe) as refusal:
+                stage.fetch(item)
+        self.assertEqual(refusal.exception.category, "sha256-mismatch")
+        self.assertEqual(refusal.exception.host, "plugins-artifacts.gradle.org")
+
     def test_duplicate_refused_before_request(self):
         path = stage.base / "pub/test"
         path.parent.mkdir()
