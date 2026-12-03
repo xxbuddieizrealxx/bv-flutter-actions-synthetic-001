@@ -24,22 +24,25 @@ trap finish EXIT
 root=$(mktemp -d "$RUNNER_TEMP/bv-one.XXXXXXXX")
 delivery="$RUNNER_TEMP/bv-delivery"
 test ! -e "$delivery"
-stage=publisher-staging
+stage=local-staging
 mkdir "$root"/{stage,sandbox,build,runtime}
 # Publisher-only network phase. The checkout and artifact token never enter either chroot.
-python3 -I -B ci/stage.py "$root/stage"
+stage=publisher-fetch
+python3 -I -B ci/stage.py "$root/stage" >&3 3>&-
+stage=local-setup
 cp -R packaging-probe "$root/stage/project"
 cp ci/build.sh ci/closure.gradle "$root/stage"
-cp ci/runtime.py "$root/runtime"
+cp ci/runtime.py ci/flutter-proof.sh "$root/runtime"
+cp -R packaging-probe "$root/runtime/project"
 chmod 755 "$root"
 chmod -R a+rX "$root/stage" "$root/runtime"
 sudo -n chown 65534:65534 "$root/build"
 stage=offline-build
 sudo -n unshare --mount --net --pid --fork --kill-child --   bash ci/namespace.sh "$root/sandbox" build "$root/stage" "$root/build" 3>&-
 stage=runtime-proof
-sudo -n mv "$root/build/python" "$root/runtime/python"
+sudo -n mv "$root/build/python" "$root/build/flutter" "$root/build/pub" "$root/runtime/"
 sudo -n unshare --mount --net --pid --fork --kill-child --   bash ci/namespace.sh "$root/sandbox" runtime "$root/runtime" > "$root/runtime-receipt" 3>&-
-grep -Fx 'Python 3.12.16, SQLite 3.53.1: commit/restart, child no-route and aggregate ENOSPC PASS' "$root/runtime-receipt"
+grep -Fx 'Flutter engine test: fixed SQLite commit/restart, child no-route and aggregate ENOSPC PASS' "$root/runtime-receipt"
 ! mountpoint -q "$root/sandbox"
 stage=artifact-verification
 mkdir "$delivery"

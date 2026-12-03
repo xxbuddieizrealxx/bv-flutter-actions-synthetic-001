@@ -18,11 +18,12 @@ mount --bind "$input" "$root/input"
 mount -o remount,bind,ro "$root/input"
 if [[ "$mode" == runtime ]]; then
   mount -t tmpfs -o size=256m,mode=0700,uid=65534,gid=65534,nosuid,nodev tmpfs "$root/work"
-  entry=(/input/python/bin/python3.12 -I -B /input/runtime.py)
+  entry=(/usr/bin/bash /input/flutter-proof.sh)
 else
   mount --bind "$4" "$root/work"
   entry=(/usr/bin/bash /input/build.sh)
 fi
+ln -s /work/tmp "$root/tmp"
 mount -o remount,ro "$root"
 exec chroot --userspec=65534:65534 --groups=65534 "$root" /usr/bin/env -i   PATH=/usr/bin:/bin HOME=/work TMPDIR=/work LANG=C.UTF-8   /usr/bin/setpriv --no-new-privs -- "${entry[@]}"
 

@@ -3,7 +3,7 @@ set -euo pipefail
 cd /work
 a=/input/archives
 mkdir -p android/{platforms,build-tools,ndk,cmake} jdk pub/hosted/pub.dev pub/hosted-hashes/pub.dev tmp
-export TMPDIR=/work/tmp
+export TMPDIR=/work/tmp JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=/work/tmp
 tar -xf "$a/jdk.tar.gz" -C jdk --strip-components=1
 export JAVA_HOME=/work/jdk
 export PATH="$JAVA_HOME/bin:/work/flutter/bin:/usr/bin:/bin"
@@ -40,6 +40,12 @@ for archive in /input/pub/*.tar.gz; do
   tar -xf "$archive" -C "pub/hosted/pub.dev/$name"
   sha256sum "$archive" | cut -d' ' -f1 > "pub/hosted-hashes/pub.dev/$name.sha256"
 done
+# Use the SDK tool and its pinned lock inside the offline boundary.
+(cd /work/flutter/packages/flutter_tools &&
+  /work/flutter/bin/cache/dart-sdk/bin/dart pub get --offline --enforce-lockfile >/dev/null)
+ /work/flutter/bin/flutter --no-version-check --version >/dev/null
+test -s /work/flutter/bin/cache/flutter_tools.snapshot
+test -x /work/flutter/bin/cache/artifacts/engine/linux-x64/flutter_tester
 unzip -q "$a/sqlite-amalgamation-3530100.zip"
 sqlite=/work/sqlite-amalgamation-3530100
 test "$(openssl dgst -sha3-256 "$sqlite/sqlite3.c" | awk '{print $NF}')" = 414432ae5719f6cdc485f3927e12c7ad107e2b8c6b434e5df2eadb5312bfabb5
