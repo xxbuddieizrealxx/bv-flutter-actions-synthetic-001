@@ -1,0 +1,38 @@
+name: Synthetic-001
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Independently reviewed full commit SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: ${{ github.repository == 'xxbuddieizrealxx/bv-flutter-actions-synthetic-001' && github.event.repository.private == false && github.run_attempt == 1 && github.sha == inputs.reviewed_sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run exact synthetic proof
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        run: |
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          test -z "$(git status --porcelain)"
+          bash ci/run.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: synthetic-001
+          path: |
+            ${{ runner.temp }}/bv-delivery/synthetic.apk
+            ${{ runner.temp }}/bv-delivery/evidence.txt
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+

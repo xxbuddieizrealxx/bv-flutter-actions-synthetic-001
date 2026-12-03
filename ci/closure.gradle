@@ -1,0 +1,22 @@
+def admit = { repos ->
+    repos.maven {
+        name = "VerifiedMaven"
+        url = uri("/input/maven")
+        metadataSources { gradleMetadata(); mavenPom() }
+    }
+    repos.maven {
+        name = "VerifiedFlutterEngine"
+        url = uri("/input/engine")
+        content { includeGroup("io.flutter") }
+        metadataSources { mavenPom(); artifact() }
+    }
+}
+gradle.beforeSettings { settings ->
+    admit(settings.pluginManagement.repositories)
+    admit(settings.dependencyResolutionManagement.repositories)
+}
+gradle.beforeProject { project ->
+    admit(project.buildscript.repositories)
+    admit(project.repositories)
+}
+
