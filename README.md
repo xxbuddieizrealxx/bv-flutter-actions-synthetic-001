@@ -13,3 +13,12 @@ The manifest-only stage check is python -B ci/stage.py . --verify-only.
 Publisher failures expose only a numbered dependency, fixed operation/category,
 last approved request hostname and numeric HTTP status when available. No rejected
 host, URLs, response data, or raw errors enter the receipt. No automatic retry.
+
+The observer records fixed operations before cleanup. Namespace entry records the real outer exit code even when the namespace script never starts.
+Flutter can use private loopback only. Namespace setup refuses other interfaces
+or a default route, and each Python child rechecks that only loopback exists.
+The 12 GiB available-space preflight is a conservative admission floor,
+not an enforced build quota. The runtime's separate 256 MiB mount is unchanged.
+
+Rerun the mock driver from the checkout using bash ci/test-observability.sh.
+On Windows Git Bash, set FIXTURE_PYTHON=python for the installed executable.
